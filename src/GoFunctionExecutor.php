@@ -156,7 +156,7 @@ class GoFunctionExecutor {
 		return $this->projectDirectory . DIRECTORY_SEPARATOR . $path;
 	}
 
-	/** @SuppressWarnings(PHPMD.EvalExpression) */
+	/** @SuppressWarnings("PHPMD.EvalExpression") */
 	private function loadGoFunction(string $path):string {
 		$path = realpath($path) ?: $path;
 		$namespace = "GT\\Cron\\Runtime\\File_" . md5($path);
