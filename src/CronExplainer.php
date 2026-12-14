@@ -3,7 +3,7 @@ namespace GT\Cron;
 
 use InvalidArgumentException;
 
-/** @SuppressWarnings(PHPMD.ExcessiveClassComplexity) */
+/** @SuppressWarnings("PHPMD.ExcessiveClassComplexity") */
 class CronExplainer {
 	/** @var array<string,string> */
 	private const NICKNAME_MAP = [

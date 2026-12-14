@@ -150,7 +150,7 @@ class RunCommand extends Command {
 
 	/**
 	 * @param array<string> $runCommandList
-	 * @SuppressWarnings(PHPMD.ExitExpression)
+	 * @SuppressWarnings("PHPMD.ExitExpression")
 	 */
 	public function cronRunStep(
 		int $jobsRan,

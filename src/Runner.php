@@ -8,8 +8,8 @@ class Runner {
 	public $continue;
 	/** @var Queue */
 	protected $queue;
-	/** @var callable */
-	protected $runCallback;
+	/** @var callable|null */
+	protected $runCallback = null;
 	/** @var int */
 	protected $numJobs;
 
