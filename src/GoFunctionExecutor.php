@@ -156,7 +156,6 @@ class GoFunctionExecutor {
 		return $this->projectDirectory . DIRECTORY_SEPARATOR . $path;
 	}
 
-	/** @SuppressWarnings("PHPMD.EvalExpression") */
 	private function loadGoFunction(string $path):string {
 		$path = realpath($path) ?: $path;
 		$namespace = "GT\\Cron\\Runtime\\File_" . md5($path);
@@ -172,12 +171,44 @@ class GoFunctionExecutor {
 		}
 
 		$code = preg_replace('/^\xEF\xBB\xBF/', '', $code) ?? $code;
-		$code = preg_replace('/^\s*<\?(php)?/i', '', $code, 1) ?? $code;
+		// Keep any leading whitespace so line numbers still match the
+		// original script once the namespace and aliases are prepended
+		// on the first line.
+		$code = preg_replace('/^(\s*)<\?(php)?/i', '$1', $code, 1) ?? $code;
 		$code = preg_replace('/\?>\s*$/', '', $code, 1) ?? $code;
 		$code = $this->replaceMagicConstants($code, $path);
+		[$declare, $code] = $this->extractDeclareStatement($code);
 
-		eval("namespace $namespace;\n" . $this->getInternalAliasStatements($code) . $code);
+		$transformedCode = "<?php $declare namespace $namespace; "
+			. $this->getInternalAliasStatements($code)
+			. $code;
+		// Including the transformed code under a URL containing the
+		// original path makes PHP report warnings, errors and stack
+		// traces against the original script and line, rather than
+		// evaluated code inside this file.
+		require CronScriptStreamWrapper::register($path, $transformedCode);
 		return $functionName;
+	}
+
+	/**
+	 * A declare statement must be the first statement in the file, so
+	 * it is moved ahead of the prepended namespace. The original
+	 * statement is blanked out, preserving its line breaks.
+	 *
+	 * @return array{string, string}
+	 */
+	private function extractDeclareStatement(string $code):array {
+		if(!preg_match(
+			'/^(\s*)declare\s*\(([^)]*)\)\s*;/i',
+			$code,
+			$matches
+		)) {
+			return ["", $code];
+		}
+
+		$blanked = preg_replace('/[^\n]/', " ", $matches[0]) ?? "";
+		$code = $blanked . substr($code, strlen($matches[0]));
+		return ["declare($matches[2]);", $code];
 	}
 
 	private function getInternalAliasStatements(string $code):string {
@@ -198,7 +229,7 @@ class GoFunctionExecutor {
 				continue;
 			}
 
-			$aliasList[$shortName] = "use \\" . ltrim($className, "\\") . ";\n";
+			$aliasList[$shortName] = "use \\" . ltrim($className, "\\") . "; ";
 		}
 
 		ksort($aliasList);
