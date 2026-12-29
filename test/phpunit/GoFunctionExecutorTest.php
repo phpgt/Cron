@@ -3,6 +3,7 @@ namespace GT\Cron\Test;
 
 use DirectoryIterator;
 use Error;
+use ParseError;
 use GT\Cron\CronScript;
 use GT\Cron\GoFunctionExecutor;
 use PHPUnit\Framework\TestCase;
@@ -198,6 +199,92 @@ class GoFunctionExecutorTest extends TestCase {
 
 		self::assertSame("gtcron://" . $path, $warning[2]);
 		self::assertSame(9, $warning[3]);
+	}
+
+	public function testExecute_commentInsideDeclareReportsOriginalLine(
+	):void {
+		$path = $this->writeCronScript("comment-in-declare", <<<PHP
+		<?php
+		declare(
+			// This comment is stupid, but breaks things
+			ticks=1
+		);
+		function go():void {
+			file_put_contents("data/content/x.dat", "y");
+		}
+		PHP);
+
+		$warning = $this->captureWarning($path);
+
+		self::assertSame("gtcron://" . $path, $warning[2]);
+		self::assertSame(7, $warning[3]);
+	}
+
+	public function testExecute_hashCommentInsideDeclareReportsLine(
+	):void {
+		$path = $this->writeCronScript("hash-in-declare", <<<PHP
+		<?php
+		declare(
+			# A hash comment inside the declare statement.
+			strict_types=1
+		);
+		function go():void {
+			file_put_contents("data/content/x.dat", "y");
+		}
+		PHP);
+
+		$warning = $this->captureWarning($path);
+
+		self::assertSame("gtcron://" . $path, $warning[2]);
+		self::assertSame(7, $warning[3]);
+	}
+
+	public function testExecute_blockCommentInsideDeclareReportsLine(
+	):void {
+		$path = $this->writeCronScript("block-in-declare", <<<PHP
+		<?php
+		declare(
+			/* A block comment containing ); must not end it. */
+			strict_types=1
+		);
+		function go():void {
+			file_put_contents("data/content/x.dat", "y");
+		}
+		PHP);
+
+		$warning = $this->captureWarning($path);
+
+		self::assertSame("gtcron://" . $path, $warning[2]);
+		self::assertSame(7, $warning[3]);
+	}
+
+	public function testExecute_declareBlockStillRuns():void {
+		$outputPath = $this->projectDirectory . "/output.txt";
+		$path = $this->writeCronScript("declare-block", <<<PHP
+		<?php
+		declare(ticks=1) {
+			function go():void {
+				file_put_contents("$outputPath", "yes");
+			}
+		}
+		PHP);
+
+		$this->execute($path);
+
+		self::assertSame("yes", file_get_contents($outputPath));
+	}
+
+	public function testExecute_unterminatedDeclareThrowsParseError(
+	):void {
+		$path = $this->writeCronScript("unterminated-declare", <<<PHP
+		<?php
+		declare(strict_types=1
+		function go():void {
+		}
+		PHP);
+
+		$this->expectException(ParseError::class);
+		$this->execute($path);
 	}
 
 	/** @return array{int, string, string, int} */

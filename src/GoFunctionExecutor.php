@@ -177,7 +177,7 @@ class GoFunctionExecutor {
 		$code = preg_replace('/^(\s*)<\?(php)?/i', '$1', $code, 1) ?? $code;
 		$code = preg_replace('/\?>\s*$/', '', $code, 1) ?? $code;
 		$code = $this->replaceMagicConstants($code, $path);
-		[$declare, $code] = $this->extractDeclareStatement($code);
+		[$declare, $code] = DeclareStatementExtractor::extract($code);
 
 		$transformedCode = "<?php $declare namespace $namespace; "
 			. $this->getInternalAliasStatements($code)
@@ -190,36 +190,6 @@ class GoFunctionExecutor {
 		return $functionName;
 	}
 
-	/**
-	 * A declare statement must be the first statement in the file, so
-	 * it is moved ahead of the prepended namespace. Comments may
-	 * precede it in the original script. The original statement is
-	 * blanked out, preserving its line breaks, and the moved copy is
-	 * collapsed onto the first line so it adds no line breaks of its
-	 * own.
-	 *
-	 * @return array{string, string}
-	 */
-	private function extractDeclareStatement(string $code):array {
-		if(!preg_match(
-			'/^((?:\s|\/\/[^\n]*|#[^\n]*|\/\*.*?\*\/)*)'
-			. '(declare\s*\(([^)]*)\)\s*;)/is',
-			$code,
-			$matches
-		)) {
-			return ["", $code];
-		}
-
-		$blanked = preg_replace('/[^\n]/', " ", $matches[2]) ?? "";
-		$code = $matches[1] . $blanked
-			. substr($code, strlen($matches[0]));
-		$declareArguments = preg_replace(
-			'/\s+/',
-			" ",
-			trim($matches[3])
-		) ?? "";
-		return ["declare($declareArguments);", $code];
-	}
 
 	private function getInternalAliasStatements(string $code):string {
 		$aliasList = [];
