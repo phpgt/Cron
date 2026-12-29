@@ -128,6 +128,103 @@ class GoFunctionExecutorTest extends TestCase {
 		self::assertSame("yes", file_get_contents($outputPath));
 	}
 
+	public function testExecute_topCommentsReportOriginalLine():void {
+		$path = $this->writeCronScript("commented", <<<PHP
+		<?php
+		// First comment.
+		/* Block
+		   comment. */
+		function go():void {
+			file_put_contents("data/content/x.dat", "y");
+		}
+		PHP);
+
+		$warning = $this->captureWarning($path);
+
+		self::assertSame("gtcron://" . $path, $warning[2]);
+		self::assertSame(6, $warning[3]);
+	}
+
+	public function testExecute_commentBeforeDeclareReportsOriginalLine(
+	):void {
+		$path = $this->writeCronScript("comment-declare", <<<PHP
+		<?php
+		// A comment before the declare statement.
+		declare(strict_types=1);
+		function go():void {
+			file_put_contents("data/content/x.dat", "y");
+		}
+		PHP);
+
+		$warning = $this->captureWarning($path);
+
+		self::assertSame("gtcron://" . $path, $warning[2]);
+		self::assertSame(5, $warning[3]);
+	}
+
+	public function testExecute_multilineDeclareReportsOriginalLine(
+	):void {
+		$path = $this->writeCronScript("multiline-declare", <<<PHP
+		<?php
+		declare(
+			strict_types=1
+		);
+		function go():void {
+			file_put_contents("data/content/x.dat", "y");
+		}
+		PHP);
+
+		$warning = $this->captureWarning($path);
+
+		self::assertSame("gtcron://" . $path, $warning[2]);
+		self::assertSame(6, $warning[3]);
+	}
+
+	public function testExecute_blockCommentBeforeMultilineDeclare():void {
+		$path = $this->writeCronScript("block-declare", <<<PHP
+		<?php
+		/**
+		 * Header comment.
+		 */
+		declare(
+			strict_types=1
+		);
+		function go():void {
+			file_put_contents("data/content/x.dat", "y");
+		}
+		PHP);
+
+		$warning = $this->captureWarning($path);
+
+		self::assertSame("gtcron://" . $path, $warning[2]);
+		self::assertSame(9, $warning[3]);
+	}
+
+	/** @return array{int, string, string, int} */
+	private function captureWarning(string $path):array {
+		$warning = null;
+		set_error_handler(
+			function(
+				int $severity,
+				string $message,
+				string $file,
+				int $line
+			) use(&$warning):bool {
+				$warning = [$severity, $message, $file, $line];
+				return true;
+			}
+		);
+		try {
+			$this->execute($path);
+		}
+		finally {
+			restore_error_handler();
+		}
+
+		self::assertNotNull($warning);
+		return $warning;
+	}
+
 	private function execute(string $path):void {
 		$executor = new GoFunctionExecutor($this->projectDirectory);
 		$executor->execute(new CronScript($path));

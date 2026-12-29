@@ -192,23 +192,33 @@ class GoFunctionExecutor {
 
 	/**
 	 * A declare statement must be the first statement in the file, so
-	 * it is moved ahead of the prepended namespace. The original
-	 * statement is blanked out, preserving its line breaks.
+	 * it is moved ahead of the prepended namespace. Comments may
+	 * precede it in the original script. The original statement is
+	 * blanked out, preserving its line breaks, and the moved copy is
+	 * collapsed onto the first line so it adds no line breaks of its
+	 * own.
 	 *
 	 * @return array{string, string}
 	 */
 	private function extractDeclareStatement(string $code):array {
 		if(!preg_match(
-			'/^(\s*)declare\s*\(([^)]*)\)\s*;/i',
+			'/^((?:\s|\/\/[^\n]*|#[^\n]*|\/\*.*?\*\/)*)'
+			. '(declare\s*\(([^)]*)\)\s*;)/is',
 			$code,
 			$matches
 		)) {
 			return ["", $code];
 		}
 
-		$blanked = preg_replace('/[^\n]/', " ", $matches[0]) ?? "";
-		$code = $blanked . substr($code, strlen($matches[0]));
-		return ["declare($matches[2]);", $code];
+		$blanked = preg_replace('/[^\n]/', " ", $matches[2]) ?? "";
+		$code = $matches[1] . $blanked
+			. substr($code, strlen($matches[0]));
+		$declareArguments = preg_replace(
+			'/\s+/',
+			" ",
+			trim($matches[3])
+		) ?? "";
+		return ["declare($declareArguments);", $code];
 	}
 
 	private function getInternalAliasStatements(string $code):string {
