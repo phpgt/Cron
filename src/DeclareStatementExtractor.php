@@ -1,6 +1,8 @@
 <?php
 namespace GT\Cron;
 
+use PhpToken;
+
 /**
  * Moves a cron script's declare statement ahead of the namespace
  * that GoFunctionExecutor prepends, as a declare statement must be
@@ -14,6 +16,14 @@ namespace GT\Cron;
  * block that follows it rather than the whole file.
  */
 class DeclareStatementExtractor {
+	private const OPEN_TAG = "<?php ";
+	private const IGNORABLE = [
+		T_OPEN_TAG,
+		T_WHITESPACE,
+		T_COMMENT,
+		T_DOC_COMMENT,
+	];
+
 	/** @return array{string, string} */
 	public static function extract(string $code):array {
 		$scan = self::scan($code);
@@ -22,83 +32,98 @@ class DeclareStatementExtractor {
 		}
 
 		[$start, $end, $declare] = $scan;
+		return [$declare, self::blank($code, $start, $end)];
+	}
+
+	private static function blank(
+		string $code,
+		int $start,
+		int $end
+	):string {
 		$blanked = preg_replace(
 			'/[^\n]/',
 			" ",
 			substr($code, $start, $end - $start)
 		) ?? "";
-		$code = substr($code, 0, $start) . $blanked
+		return substr($code, 0, $start) . $blanked
 			. substr($code, $end);
-		return [$declare, $code];
 	}
 
 	/** @return null|array{int, int, string} */
 	private static function scan(string $code):?array {
-		$offset = -strlen("<?php ");
-		$declareStart = null;
-		$declare = "";
-		$depth = 0;
-
-		foreach(token_get_all("<?php " . $code) as $token) {
-			$text = is_array($token) ? $token[1] : $token;
-
-			if($declareStart === null) {
-				if(self::isIgnorableToken($token)) {
-					$offset += strlen($text);
-					continue;
-				}
-				if(!self::isDeclareToken($token)) {
-					return null;
-				}
-				$declareStart = $offset;
-			}
-
-			$depth = self::updateDepth($text, $depth);
-			if($depth === null) {
-				return null;
-			}
-			$declare .= self::isIgnorableToken($token)
-				? " " : $text;
-			$offset += strlen($text);
-
-			if($depth === 0 && $text === ";") {
-				return [$declareStart, $offset, trim($declare)];
-			}
+		$tokens = PhpToken::tokenize(self::OPEN_TAG . $code);
+		$index = self::findDeclare($tokens);
+		if($index === null) {
+			return null;
 		}
+		return self::collect($tokens, $index);
+	}
 
+	/** @param array<PhpToken> $tokens */
+	private static function findDeclare(array $tokens):?int {
+		foreach($tokens as $index => $token) {
+			if(self::isIgnorable($token)) {
+				continue;
+			}
+			return $token->id === T_DECLARE ? $index : null;
+		}
 		return null;
 	}
 
-	/** @param array{int, string, int}|string $token */
-	private static function isDeclareToken(array|string $token):bool {
-		return is_array($token) && $token[0] === T_DECLARE;
+	/**
+	 * @param array<PhpToken> $tokens
+	 * @return null|array{int, int, string}
+	 */
+	private static function collect(
+		array $tokens,
+		int $index
+	):?array {
+		$start = self::offset($tokens[$index]);
+		$declare = "";
+		$depth = 0;
+
+		foreach(array_slice($tokens, $index) as $token) {
+			$depth = self::updateDepth($token->text, $depth);
+			if($depth === null) {
+				return null;
+			}
+			$declare .= self::movedText($token);
+			if(self::isEnd($token, $depth)) {
+				$end = self::offset($token) + 1;
+				return [$start, $end, trim($declare)];
+			}
+		}
+		return null;
 	}
 
-	/** @param array{int, string, int}|string $token */
-	private static function isIgnorableToken(
-		array|string $token
+	private static function offset(PhpToken $token):int {
+		return $token->pos - strlen(self::OPEN_TAG);
+	}
+
+	private static function movedText(PhpToken $token):string {
+		return self::isIgnorable($token) ? " " : $token->text;
+	}
+
+	private static function isEnd(
+		PhpToken $token,
+		int $depth
 	):bool {
-		return is_array($token) && in_array($token[0], [
-			T_OPEN_TAG,
-			T_WHITESPACE,
-			T_COMMENT,
-			T_DOC_COMMENT,
-		], true);
+		return $depth === 0 && $token->text === ";";
+	}
+
+	private static function isIgnorable(PhpToken $token):bool {
+		return in_array($token->id, self::IGNORABLE, true);
 	}
 
 	private static function updateDepth(
 		string $text,
 		int $depth
 	):?int {
-		if($text === "(") {
-			return $depth + 1;
-		}
-		if($text === ")") {
-			return $depth - 1;
-		}
-		if($depth === 0 && $text === "{") {
-			return null;
-		}
-		return $depth;
+		return match($text) {
+			"(" => $depth + 1,
+			")" => $depth - 1,
+			"{" => $depth === 0 ? null : $depth,
+			default => $depth,
+		};
 	}
 }
