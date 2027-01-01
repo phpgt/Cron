@@ -156,7 +156,6 @@ class GoFunctionExecutor {
 		return $this->projectDirectory . DIRECTORY_SEPARATOR . $path;
 	}
 
-	/** @SuppressWarnings("PHPMD.EvalExpression") */
 	private function loadGoFunction(string $path):string {
 		$path = realpath($path) ?: $path;
 		$namespace = "GT\\Cron\\Runtime\\File_" . md5($path);
@@ -172,13 +171,25 @@ class GoFunctionExecutor {
 		}
 
 		$code = preg_replace('/^\xEF\xBB\xBF/', '', $code) ?? $code;
-		$code = preg_replace('/^\s*<\?(php)?/i', '', $code, 1) ?? $code;
+		// Keep any leading whitespace so line numbers still match the
+		// original script once the namespace and aliases are prepended
+		// on the first line.
+		$code = preg_replace('/^(\s*)<\?(php)?/i', '$1', $code, 1) ?? $code;
 		$code = preg_replace('/\?>\s*$/', '', $code, 1) ?? $code;
 		$code = $this->replaceMagicConstants($code, $path);
+		[$declare, $code] = DeclareStatementExtractor::extract($code);
 
-		eval("namespace $namespace;\n" . $this->getInternalAliasStatements($code) . $code);
+		$transformedCode = "<?php $declare namespace $namespace; "
+			. $this->getInternalAliasStatements($code)
+			. $code;
+		// Including the transformed code under a URL containing the
+		// original path makes PHP report warnings, errors and stack
+		// traces against the original script and line, rather than
+		// evaluated code inside this file.
+		require CronScriptStreamWrapper::register($path, $transformedCode);
 		return $functionName;
 	}
+
 
 	private function getInternalAliasStatements(string $code):string {
 		$aliasList = [];
@@ -198,7 +209,7 @@ class GoFunctionExecutor {
 				continue;
 			}
 
-			$aliasList[$shortName] = "use \\" . ltrim($className, "\\") . ";\n";
+			$aliasList[$shortName] = "use \\" . ltrim($className, "\\") . "; ";
 		}
 
 		ksort($aliasList);
